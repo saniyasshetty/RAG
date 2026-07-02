@@ -24,25 +24,32 @@ def select_pdf():
     root.withdraw()
     root.attributes("-topmost", True)
 
-    pdf_paths = filedialog.askopenfilenames(
-        parent=root,
-        title="Select MULTIPLE PDFs",
-        filetypes=[("PDF files", "*.pdf")]
-    )
+    file_paths = filedialog.askopenfilenames(
+    parent=root,
+    title="Select Documents",
+    filetypes=[
+        ("Supported Files", "*.pdf *.docx *.pptx *.png *.jpg *.jpeg"),
+        ("PDF Files", "*.pdf"),
+        ("Word Files", "*.docx"),
+        ("PowerPoint Files", "*.pptx"),
+        ("Images", "*.png *.jpg *.jpeg")
+    ]
+)
+    
 
     root.destroy()
 
-    pdf_paths = list(pdf_paths)
+    file_paths = list(file_paths)
 
-    if len(pdf_paths) == 0:
-        print("No PDF selected.")
+    if len(file_paths) == 0:
+        print("No Files selected.")
         exit()
 
-    print("PDFs selected:")
-    for p in pdf_paths:
+    print("Files selected:")
+    for p in file_paths:
         print(" -", p)
 
-    return pdf_paths
+    return file_paths
 def clear_s_key():
     # flush the "s" key so it doesn't go into input()
     while keyboard.is_pressed("s"):
@@ -102,12 +109,12 @@ def listen_question():
 
         recognizer.energy_threshold = 200
         recognizer.dynamic_energy_threshold = True
-        recognizer.pause_threshold = 1
+        recognizer.pause_threshold = 1.5
 
-        print("Listening... speak nows")
+        print("Listening... Speak now.")
 
         try:
-            audio = recognizer.listen(source, timeout=None, phrase_time_limit=12)
+            audio = recognizer.listen(source, timeout=None)
 
         except sr.WaitTimeoutError:
             msg = "Sorry, I could not hear you. Please try again."
@@ -171,36 +178,43 @@ def ask_rag(q, vectordb, llm):
         if len(docs_by_source[src]) < 5:
             docs_by_source[src].append(doc)
 
+    query = q.lower()
+
     docs = []
 
-    for src, src_docs in docs_by_source.items():
-        docs.extend(src_docs[:4])   # equal per PDF (IMPORTANT)
+# If user asks about all documents/files
+    if any(word in query for word in ["all", "every", "compare"]):
+
+        for src, src_docs in docs_by_source.items():
+            docs.extend(src_docs[:4])
+
+    else:
+    # Otherwise use only the most relevant retrieved chunks
+        for doc, score in docs_with_score[:8]:
+            docs.append(doc)
+
     if len(docs) == 0:
-            return "Not found in PDFs."
-    docs = docs[:12]
-
-    
-
-    
+        return "Not found in PDFs."
 
     context = ""
 
-    for src, src_docs in docs_by_source.items():
-        context += f"\n\n### SOURCE: {src}\n"
-        for d in src_docs[:4]:
-            context += d.page_content + "\n"
+    for d in docs:
+        context += f"\n\n### SOURCE: {d.metadata['source']}\n"
+        context += d.page_content + "\n"
 
     prompt = f"""
-You are a strict multi-document PDF assistant.
+You are an intelligent document assistant.
 
-You will be given multiple PDFs.
+The uploaded files may be PDFs, Word documents, PowerPoint presentations, or images.
 
 Rules:
-- Use ALL PDFs equally
-- Do NOT focus on one document only
-- If asked "all PDFs", summarize each PDF separately first
-- Then combine final key points
-- Keep 4–6 bullet points max
+- Answer ONLY the user's question.
+- Use only the document(s) relevant to the question.
+- If the user asks about one document, answer using that document only.
+- If the user asks about multiple documents, compare only those.
+- If the user asks about all documents/files, summarize every uploaded document separately and then give a combined summary.
+- Mention the correct file type (PDF, Word, PPT, Image).
+- Do not include unrelated documents.
 
 Context:
 {context}
@@ -217,9 +231,9 @@ Answer:
 async def main():
     
 
-    print("Please choose a PDF...")
+    print("Please choose a FILE...")
 
-    PDF_FILES = select_pdf()
+    FILES = select_pdf()
 
    
 
@@ -227,7 +241,7 @@ async def main():
         model="nomic-embed-text"
 )
 
-    vectordb = aget_vectordb_from_documents(PDF_FILES, embeddings)
+    vectordb = aget_vectordb_from_documents(FILES, embeddings)
     
    
     print("Now you can ask questions using text or audio.\n")
